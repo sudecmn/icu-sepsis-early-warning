@@ -1,0 +1,14 @@
+{
+ "model_dosyasi": "model_tcn_v2.pt",
+ "kaynak_model": "tcn_v2_s2",
+ "n_ozellik": 103,
+ "hid": 64,
+ "katman": 5,
+ "dropout": 0.2,
+ "cekirdek": 3,
+ "L_MAX": 63,
+ "esik_yuzde5": 0.06663080304861069,
+ "esik_yuzde10": 0.03881203383207321,
+ "varsayilan_esik": "esik_yuzde10",
+ "ardisik_saat": 3
+}

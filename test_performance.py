@@ -2,7 +2,8 @@
 Run: python test_performance.py"""
 import time
 from core import SepsisSystem
-from performance import batch_risks, patient_outcomes, summary, CATEGORIES
+from core import load_patients
+from performance import batch_risks, patient_outcomes, summary, subgroup_table, patient_attributes, CATEGORIES
 
 s = SepsisSystem()
 t0 = time.time()
@@ -22,4 +23,19 @@ for key, exp in expected.items():
 cat_ok = set(out.category) <= set(CATEGORIES) and out.category.notna().all()
 ok += cat_ok
 print(f"[{'GEÇTİ' if cat_ok else 'KALDI'}] Her hasta bir kategoride: {out.category.value_counts().to_dict()}")
-print(f"\nÖzet: {ok} / {len(expected) + 1} test geçti")
+
+# Subgroup analysis: the "all patients" row reproduces the final test AUROC / AUPRC,
+# and every subgroup family (hospital, age group, gender) covers each patient exactly once.
+table = subgroup_table(ids, risks, labels, out, patient_attributes(load_patients()))
+overall = table.iloc[0]
+disc_ok = abs(overall["AUROC"] - 0.827) < 0.002 and abs(overall["AUPRC"] - 0.131) < 0.002
+ok += disc_ok
+print(f"[{'GEÇTİ' if disc_ok else 'KALDI'}] Tüm hastalar: AUROC {overall['AUROC']:.4f} (Colab 0.827), "
+      f"AUPRC {overall['AUPRC']:.4f} (Colab 0.131)")
+sizes = table[table.Grup != "Tümü"].groupby("Grup")["Hasta"].sum()
+cover_ok = bool((sizes == len(ids)).all())
+ok += cover_ok
+print(f"[{'GEÇTİ' if cover_ok else 'KALDI'}] Alt gruplar tüm hastaları bir kez kapsıyor: {sizes.to_dict()}")
+print("\n" + table[["Alt grup", "Hasta", "Sepsis", "AUROC", "AUPRC", "≥4 saat önce alarm (%)", "Yanlış alarm (%)"]]
+      .round(3).to_string(index=False))
+print(f"\nÖzet: {ok} / {len(expected) + 3} test geçti")

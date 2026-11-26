@@ -16,8 +16,8 @@ import streamlit as st
 
 from core import SepsisSystem, DISPLAY_NAMES, alarm_series, alarm_starts, load_patients
 import database as db
-from performance import (batch_risks, patient_outcomes, summary, threshold_curve,
-                         CATEGORIES, FINAL_TEST, MODEL_COMPARISON)
+from performance import (batch_risks, patient_outcomes, summary, threshold_curve, subgroup_table,
+                         patient_attributes, CATEGORIES, FINAL_TEST, MODEL_COMPARISON)
 
 st.set_page_config(page_title="Sepsis Erken Uyarı Paneli", page_icon="🩺", layout="wide")
 
@@ -64,6 +64,11 @@ def cohort_outcomes(threshold, k):
 def cohort_curve(k):
     ids, risks, labels = cohort_risks()
     return threshold_curve(ids, risks, labels, k)
+
+@st.cache_data(show_spinner="Alt grup analizi hesaplanıyor…")
+def cohort_subgroups(threshold, k):
+    ids, risks, labels = cohort_risks()
+    return subgroup_table(ids, risks, labels, cohort_outcomes(threshold, k), patient_attributes(load_raw()))
 
 
 system, con = get_system(), get_db()
@@ -291,6 +296,36 @@ with perf_tab:
         st.plotly_chart(f, width="stretch")
         st.caption("Yeşil kutu 2. ara rapordaki başarı ölçütüdür (≥%50 erken uyarı, ≤%20 yanlış alarm). "
                    "Eşiği düşürmek daha çok hastayı yakalar ama yanlış alarmı artırır.")
+
+    st.subheader("Alt grup analizi")
+    st.caption("Aynı model, eşik ve kural tüm gruplara uygulanır. AUROC ve AUPRC saat düzeyinde, alarm ölçütleri hasta "
+               "düzeyindedir. Hata çubukları %95 Wilson güven aralığıdır; küçük gruplarda aralık geniştir ve farklar "
+               "dikkatli yorumlanmalıdır. AUPRC, gruptaki pozitif saat oranından etkilenir.")
+    sub = cohort_subgroups(threshold, k)
+    groups = sub[sub["Grup"] != "Tümü"]
+    names = groups["Alt grup"].tolist()
+    f = go.Figure()
+    for col, lo, hi, label, color in [("≥4 saat önce alarm (%)", "early4_lo", "early4_hi", "Sepsisten ≥4 saat önce alarm", "#55A868"),
+                                      ("Yanlış alarm (%)", "false_alarm_lo", "false_alarm_hi", "Yanlış alarmlı sağlıklı hasta", "#C44E52")]:
+        f.add_trace(go.Bar(name=label, x=names, y=groups[col].tolist(), marker_color=color,
+                           error_y=dict(type="data", symmetric=False,
+                                        array=(groups[hi] - groups[col]).tolist(),
+                                        arrayminus=(groups[col] - groups[lo]).tolist())))
+    overall = sub.iloc[0]
+    f.add_hline(y=float(overall["≥4 saat önce alarm (%)"]), line_dash="dot", line_color="#55A868")
+    f.add_hline(y=float(overall["Yanlış alarm (%)"]), line_dash="dot", line_color="#C44E52")
+    f.update_layout(barmode="group", height=360, margin=dict(l=10, r=10, t=30, b=10), yaxis_title="%",
+                    yaxis=dict(range=[0, 100]), legend=dict(orientation="h", y=1.12))
+    st.plotly_chart(f, width="stretch")
+    st.caption("Noktalı çizgiler tüm test hastalarının değeridir.")
+    view = sub.copy()
+    with_ci = lambda v, lo, hi: "—" if pd.isna(v) else f"{v:.1f} [{lo:.0f}–{hi:.0f}]"
+    view["≥4 saat önce alarm (%)"] = list(map(with_ci, sub["≥4 saat önce alarm (%)"], sub.early4_lo, sub.early4_hi))
+    view["Yanlış alarm (%)"] = list(map(with_ci, sub["Yanlış alarm (%)"], sub.false_alarm_lo, sub.false_alarm_hi))
+    for c, fmt in [("AUROC", "{:.3f}"), ("AUPRC", "{:.3f}"), ("Pozitif saat (%)", "{:.1f}"), ("Alarm / 100 hasta-gün", "{:.1f}")]:
+        view[c] = view[c].map(lambda v: "—" if pd.isna(v) else fmt.format(v))
+    st.dataframe(view.drop(columns=["Grup", "early4_lo", "early4_hi", "false_alarm_lo", "false_alarm_hi"]),
+                 hide_index=True, width="stretch")
 
     st.subheader("Nihai test sonuçları")
     st.caption("Notebook 05_final_test: ana model, doğrulama kümesinden seçilen %10 eşik ve 3 saat art arda kuralı. "

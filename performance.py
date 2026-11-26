@@ -117,3 +117,84 @@ def threshold_curve(ids, risks, labels, k, n_points=25):
         s = summary(patient_outcomes(ids, risks, labels, th, k))
         rows.append({"threshold": float(th), "hour_alarm_pct": 100 * float((all_p >= th).mean()), **s})
     return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------- subgroup analysis
+AGE_BINS = [0, 50, 65, 80, 200]
+AGE_LABELS = ["<50", "50–64", "65–79", "≥80"]
+GENDER_LABELS = {0: "Kadın", 1: "Erkek"}          # PhysioNet 2019: Gender 1 = male, 0 = female
+
+
+def patient_attributes(raw):
+    """One row per patient: hospital, age group and gender (from the first hour)."""
+    first = raw.sort_values("ICULOS").groupby("patient_id").first()
+    attrs = pd.DataFrame(index=first.index)
+    attrs["Hastane"] = "Hastane " + first["hosp_set"].astype(str)
+    attrs["Yaş grubu"] = pd.cut(first["Age"], AGE_BINS, labels=AGE_LABELS, right=False).astype(str)
+    if "Gender" in first:
+        attrs["Cinsiyet"] = first["Gender"].map(GENDER_LABELS).fillna("Bilinmiyor")
+    return attrs
+
+
+def wilson_interval(k, n, z=1.96):
+    """95% Wilson score interval for a proportion k/n, in percent."""
+    if n == 0:
+        return float("nan"), float("nan")
+    p = k / n
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return 100 * max(0.0, centre - half), 100 * min(1.0, centre + half)
+
+
+def auroc(y, p):
+    """Area under the ROC curve (rank formulation, ties averaged)."""
+    y = np.asarray(y, bool)
+    n_pos, n_neg = y.sum(), (~y).sum()
+    if n_pos == 0 or n_neg == 0:
+        return float("nan")
+    ranks = pd.Series(p).rank().values
+    return float((ranks[y].sum() - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg))
+
+
+def auprc(y, p):
+    """Average precision (step-wise area under the precision-recall curve)."""
+    y = np.asarray(y, bool)
+    if y.sum() == 0:
+        return float("nan")
+    order = np.argsort(-np.asarray(p), kind="mergesort")
+    y_sorted, p_sorted = y[order], np.asarray(p)[order]
+    tp = np.cumsum(y_sorted)
+    last_of_tie = np.r_[p_sorted[1:] != p_sorted[:-1], True]   # evaluate at distinct thresholds only
+    tp, k = tp[last_of_tie], np.flatnonzero(last_of_tie) + 1
+    precision, recall = tp / k, tp / y.sum()
+    return float(np.sum(np.diff(np.r_[0, recall]) * precision))
+
+
+def subgroup_table(ids, risks, labels, outcomes, attrs):
+    """Hourly discrimination and patient-level alarm metrics per subgroup (same threshold and rule for all)."""
+    index = {pid: i for i, pid in enumerate(ids)}
+    out = outcomes.set_index("patient_id")
+    groups = [("Tümü", "Tüm test hastaları", list(ids))]
+    for column in attrs.columns:
+        present = attrs[column].unique()
+        ordered = [v for v in AGE_LABELS if v in present] if column == "Yaş grubu" else sorted(present)
+        for value in ordered + sorted(set(present) - set(ordered)):
+            members = attrs.index[attrs[column] == value]
+            groups.append((column, value, [pid for pid in members if pid in index]))
+    rows = []
+    for column, value, members in groups:
+        o = out.loc[members]
+        y = np.concatenate([labels[index[pid]] for pid in members])
+        p = np.concatenate([risks[index[pid]] for pid in members])
+        s = summary(o.reset_index())
+        ev, neg = o[o.evaluable], o[~o.septic]
+        early_lo, early_hi = wilson_interval(int(ev.early4.sum()), len(ev))
+        fa_lo, fa_hi = wilson_interval(int(neg.any_alarm.sum()), len(neg))
+        rows.append({
+            "Grup": column, "Alt grup": value, "Hasta": len(o), "Sepsis": int(o.septic.sum()),
+            "AUROC": auroc(y, p), "AUPRC": auprc(y, p), "Pozitif saat (%)": 100 * float(y.mean()),
+            "≥4 saat önce alarm (%)": s["early4_pct"], "early4_lo": early_lo, "early4_hi": early_hi,
+            "Yanlış alarm (%)": s["false_alarm_pct"], "false_alarm_lo": fa_lo, "false_alarm_hi": fa_hi,
+            "Alarm / 100 hasta-gün": s["alarms_per_100_days"],
+        })
+    return pd.DataFrame(rows)

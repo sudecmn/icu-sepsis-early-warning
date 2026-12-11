@@ -1,6 +1,6 @@
-__pycache__/
+﻿__pycache__/
 *.pyc
 .venv/
 panel.db
-.vscode/tests_ekstra/sonuclar/
+.vscode/
 tests_ekstra/sonuclar/

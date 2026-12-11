@@ -4,4 +4,4 @@ Risk tutarlılığı,GEÇTİ,Colab özellikleriyle risk farkı en fazla 5.96e-08
 Nedensellik (canlı akış = toplu hesap),GEÇTİ,"hasta p002659, 219 saat, en büyük fark 4.47e-08"
 Alarm kuralı (3 saat art arda),GEÇTİ,"alarm saatleri [5, 6, 10], başlangıçlar [5, 10]"
 SHAP tamlığı,GEÇTİ,"30 hasta, korelasyon r = 0.999"
-Hız (CPU),GEÇTİ,hasta başına ön işleme + risk + açıklama 130 ms
+Hız (CPU),GEÇTİ,hasta başına ön işleme + risk + açıklama 135 ms

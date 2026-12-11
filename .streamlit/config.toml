@@ -1,0 +1,14 @@
+# Streamlit ayarları — temel güvenlik taramasındaki bulgulara göre (tests_ekstra/test_sonuclari.md)
+
+[server]
+# G1: Panel yalnızca bu bilgisayardan açılabilsin (varsayılan: tüm ağ arayüzleri).
+# Ağdan erişim gerekirse kimlik doğrulama ve HTTPS olmadan değiştirmeyin.
+address = "127.0.0.1"
+
+[client]
+# G2: Hata olursa tarayıcıda yalnızca hata türü görünsün (Traceback ve dosya yolları terminalde kalır).
+showErrorDetails = "type"
+
+[browser]
+# G6: Streamlit'e kullanım istatistiği gönderilmesin.
+gatherUsageStats = false

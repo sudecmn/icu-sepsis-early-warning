@@ -108,7 +108,7 @@ with st.sidebar:
     labels_list = list(choices)
     if st.session_state.get("patient_label") not in labels_list:
         st.session_state.patient_label = labels_list[0]
-    if st.button("🎲 Bu gruptan rastgele hasta", width="stretch"):
+    if st.button("Bu gruptan rastgele hasta", width="stretch"):
         st.session_state.patient_label = labels_list[np.random.randint(len(labels_list))]
     pid = choices[st.selectbox("Hasta", labels_list, key="patient_label")]
     speed = st.select_slider("Akış hızı (saat / sn)", [1, 2, 5, 10, 20], value=5)
